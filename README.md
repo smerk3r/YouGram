@@ -1,23 +1,18 @@
-# YouGram
+# YouGram Online
 
-Android-first messenger prototype with YouGram branding and nickname-only local entry.
+Realtime messenger MVP. GitHub stores source; PostgreSQL stores accounts and messages.
 
-## Current status
+## Deploy
+1. Create a PostgreSQL database at Neon and copy its SSL connection string.
+2. Connect this repository to Render as a Web Service; it reads render.yaml.
+3. Set DATABASE_URL, JWT_SECRET and OWNER_SETUP_KEY in Render, then deploy.
+4. Open the Render URL and register username smerk with the exact OWNER_SETUP_KEY to claim owner role. Keep the key private.
 
-- No phone number or SMS flow.
-- Nickname entry (3–24 Latin letters, digits, underscore).
-- Local profile persistence on one device.
-- `smerk` displays an OWNER badge and a demo owner screen.
-- Chat list is currently sample UI; messages, accounts, and admin actions are not connected to a backend.
+## Included
+- Server-side bcrypt password hashing and JWT login
+- PostgreSQL users, direct conversations and messages
+- Socket.IO live updates across devices
+- Owner-only user list and block/unblock
 
-> Security note: the current owner check is client-side demonstration logic only. Do not deploy it as a real admin system. Before production, add server-side identity verification, protected owner role assignment, database, realtime messaging, abuse controls, and secure session handling. A nickname alone cannot prove account ownership.
-
-## Build
-
-Open this repository in Android Studio, or run `gradle assembleDebug` with JDK 17 and Android SDK 35 installed.
-
-The GitHub Actions workflow builds a debug APK and uploads it as an artifact.
-
-## Source APK
-
-The supplied TeleMineX APK is a compiled Telegram-derived binary, not an editable Android source project. This repository starts a fresh YouGram implementation; it does not claim to be a direct modification of that APK.
+## MVP limitations
+Group/channel creation, media, message editing/deletion, read receipts, account recovery and end-to-end encryption are not implemented yet. Free plans have quotas/sleep limits. Never commit secrets.
