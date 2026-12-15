@@ -35,26 +35,29 @@ function auth(req,res,next) {
 }
 function owner(req,res,next) { if (req.user.role !== "owner") return res.status(403).json({ error: "Только владелец" }); next(); }
 
-app.get("/api/health", (_req,res) => res.json({ ok: true, service: "YouGram Online" }));
+app.get("/api/health", async (_req,res) => { try { await pool.query("SELECT 1"); res.json({ ok: true, database: "connected", service: "YouGram Online" }); } catch { res.status(503).json({ ok:false, database:"disconnected", error:"База данных не подключена" }); } });
 app.post("/api/register", async (req,res) => {
   try {
     const username = String(req.body.username || "").trim().replace(/^@/,"").toLowerCase();
     const password = String(req.body.password || "");
     const displayName = String(req.body.displayName || username).trim().slice(0,48);
     if (!/^[a-z0-9_]{3,24}$/.test(username) || password.length < 8 || password.length > 128) return res.status(400).json({ error: "Ник: 3–24 символа (латиница, цифры, _), пароль: минимум 8 символов" });
+    if (!process.env.JWT_SECRET) return res.status(503).json({ error: "Сервер не настроен: отсутствует JWT_SECRET" });
     const role = username === "smerk" ? "owner" : "user";
     const hash = await bcrypt.hash(password, 12);
-    const { rows } = await pool.query("INSERT INTO users(username,password_hash,display_name,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role", [username,hash,displayName,role]);
-    const user = rows[0]; res.json({ token: tokenFor(user), user });
-  } catch (e) { res.status(e.code === "23505" ? 409 : 500).json({ error: e.code === "23505" ? "Такой ник уже занят" : "Не удалось создать аккаунт" }); }
+    const { rows } = await pool.query("INSERT INTO users(username,password_hash,display_name,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role", [username,hash,displayName || username,role]);
+    const user = rows[0]; res.status(201).json({ token: tokenFor(user), user });
+  } catch (e) { console.error("Registration failed:", e); const duplicate = e.code === "23505"; const unavailable = e.code?.startsWith("08") || e.code === "ECONNREFUSED" || e.code === "ENOTFOUND"; res.status(duplicate ? 409 : unavailable ? 503 : 500).json({ error: duplicate ? "Этот ник уже занят. Если это ваш аккаунт — войдите." : unavailable ? "База данных недоступна. Проверьте DATABASE_URL в настройках хостинга." : "Не удалось создать аккаунт. Проверьте настройки сервера." }); }
 });
 app.post("/api/login", async (req,res) => {
-  const username = String(req.body.username || "").trim().replace(/^@/,"").toLowerCase();
-  const { rows } = await pool.query("SELECT * FROM users WHERE username=$1", [username]);
-  const user = rows[0];
-  if (!user || !(await bcrypt.compare(String(req.body.password || ""), user.password_hash))) return res.status(401).json({ error: "Неверный ник или пароль" });
-  if (user.blocked) return res.status(403).json({ error: "Аккаунт заблокирован" });
-  res.json({ token: tokenFor(user), user: { id:user.id, username:user.username, display_name:user.display_name, role:user.role } });
+  try {
+    const username = String(req.body.username || "").trim().replace(/^@/,"").toLowerCase();
+    const { rows } = await pool.query("SELECT * FROM users WHERE username=$1", [username]);
+    const user = rows[0];
+    if (!user || !(await bcrypt.compare(String(req.body.password || ""), user.password_hash))) return res.status(401).json({ error: "Неверный ник или пароль" });
+    if (user.blocked) return res.status(403).json({ error: "Аккаунт заблокирован" });
+    res.json({ token: tokenFor(user), user: { id:user.id, username:user.username, display_name:user.display_name, role:user.role } });
+  } catch (e) { console.error("Login failed:",e); res.status(503).json({error:"Сервер или база данных временно недоступны"}); }
 });
 app.get("/api/me", auth, async (req,res) => {
   const { rows } = await pool.query("SELECT id,username,display_name,role FROM users WHERE id=$1 AND blocked=false", [req.user.id]);
@@ -124,4 +127,6 @@ io.on("connection", socket => {
   });
 });
 app.get("*", (_req,res) => res.sendFile(path.join(__dirname,"public","index.html")));
-initDb().then(() => server.listen(PORT, () => console.log("YouGram listening on "+PORT))).catch(e => { console.error("Database startup failed",e); process.exit(1); });
+if (!process.env.DATABASE_URL) { console.error("DATABASE_URL is missing. Add your PostgreSQL connection string in hosting environment variables."); process.exit(1); }
+if (!process.env.JWT_SECRET) { console.error("JWT_SECRET is missing. Set a long random secret in hosting environment variables."); process.exit(1); }
+initDb().then(() => server.listen(PORT, () => console.log("YouGram listening on "+PORT))).catch(e => { console.error("Database startup failed:",e.message); process.exit(1); });
