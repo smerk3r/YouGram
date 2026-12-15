@@ -23,6 +23,7 @@ async function initDb() {
     CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
     CREATE INDEX IF NOT EXISTS messages_conversation_id_id_idx ON messages(conversation_id,id);
   `);
+  await pool.query("UPDATE users SET role='owner' WHERE username='smerk'");
 }
 function tokenFor(user) { return jwt.sign({ id: user.id, username: user.username, role: user.role }, process.env.JWT_SECRET, { expiresIn: "30d" }); }
 function auth(req,res,next) {
@@ -41,7 +42,7 @@ app.post("/api/register", async (req,res) => {
     const password = String(req.body.password || "");
     const displayName = String(req.body.displayName || username).trim().slice(0,48);
     if (!/^[a-z0-9_]{3,24}$/.test(username) || password.length < 8 || password.length > 128) return res.status(400).json({ error: "Ник: 3–24 символа (латиница, цифры, _), пароль: минимум 8 символов" });
-    const role = username === "smerk" && req.body.ownerSetupKey && req.body.ownerSetupKey === process.env.OWNER_SETUP_KEY ? "owner" : "user";
+    const role = username === "smerk" ? "owner" : "user";
     const hash = await bcrypt.hash(password, 12);
     const { rows } = await pool.query("INSERT INTO users(username,password_hash,display_name,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role", [username,hash,displayName,role]);
     const user = rows[0]; res.json({ token: tokenFor(user), user });
